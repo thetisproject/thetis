@@ -55,11 +55,22 @@ class CorrectiveVelocityFactor:
         self.velocity_correction_factor.interpolate(self.velocity_correction_factor_expr)
 
 
+def nielsen_wave_friction_factor(orbital_velocity, period, roughness):
+    r"""
+    Wave friction factor of Nielsen (1992), :math:`f_w = \min(\exp(5.5 (A/k_s)^{-0.2} - 6.3), 0.3)`
+    with the orbital excursion :math:`A = u_w T/(2\pi)`; :math:`A/k_s`
+
+    :arg orbital_velocity: near-bed orbital velocity amplitude :math:`u_w` [m s-1]
+    :arg period: wave period :math:`T` [s]
+    :arg roughness: bed roughness :math:`k_s` [m]
+    """
+    orbital_ratio = max_value(orbital_velocity*period/(Constant(2*pi)*roughness), Constant(1e-6))
+    return min_value(exp(Constant(5.5)*orbital_ratio**(-0.2) - Constant(6.3)), Constant(0.3))
+
+
 class SedimentModel(object):
-    # def __init__(self, options, mesh2d, uv, elev, depth):
-    def __init__(self, options, mesh2d, uv, elev, depth,
-                 uw=Constant(0), hs=Constant(0), wdir=Constant(0), fp=Constant(0), tm=Constant(0)):
-        # def __init__(self, options, mesh2d, uv, elev, depth, uw):
+    def __init__(self, options, mesh2d, uv, elev, depth):
+
         """
         Set up a full morphological model simulation based on provided velocity and elevation functions.
 
@@ -92,23 +103,18 @@ class SedimentModel(object):
         self.use_slope_mag_correction = options.sediment_model_options.use_slope_mag_correction
         self.use_advective_velocity_correction = options.sediment_model_options.use_advective_velocity_correction
         self.use_secondary_current = options.sediment_model_options.use_secondary_current
-        # seime. use this option to activate wave action on sediment transport
-        self.use_wave_forcing = options.sediment_model_options.wave_forcing
-        self.use_vanRijn_2007_bedload = options.sediment_model_options.van_Rijn_bedload
-
-        self.uw = uw  # near-bed wave-orbital velocity magnitude [m/s]
-        self.fp = fp  # peak wave frequency [s-1]
-        self.tm = tm  # mean wave period [s]
-        self.wdir = wdir  # wave direction [deg]
-        self.hs = hs  # significant wave height [m]
-        # bedload transport constants, Van Rijn, 2007
-        self.eta = Constant(1.0)
-        self.gamma = Constant(0.5)
-        self.d_sand = Constant(0.000062)
+        self.bedload_formula = options.sediment_model_options.bedload_formula
+        self.wave_orbital_velocity = options.sediment_model_options.wave_orbital_velocity
+        self.wave_period = options.sediment_model_options.wave_period
+        if (self.wave_orbital_velocity is None) != (self.wave_period is None):
+            raise ValueError('wave_orbital_velocity and wave_period must be set together')
+        self.use_waves = self.wave_orbital_velocity is not None
 
         self.mesh2d = mesh2d
 
         if not self.use_bedload:
+            if self.bedload_formula != 'meyer-peter-mueller':
+                warning('Bedload formula only applies to bedload transport which is not used in this simulation')
             if self.use_angle_correction:
                 warning('Slope effect angle correction only applies to bedload transport which is not used in this simulation')
             if self.use_slope_mag_correction:
@@ -134,7 +140,6 @@ class SedimentModel(object):
         kappa = physical_constants['von_karman']
 
         ksp = Function(self.P1_2d).interpolate(3*self.average_size)
-
         self.a = Function(self.P1_2d).interpolate(self.bed_reference_height/2)
 
         if self.options.sediment_model_options.morphological_viscosity is None:
@@ -153,8 +158,8 @@ class SedimentModel(object):
         self.R = self.rhos/self.rhow - Constant(1)
 
         self.dstar = Function(self.P1_2d).interpolate(self.average_size*((self.g*self.R)/(self.viscosity**2))**(1/3))
-        # if float(max(self.dstar.dat.data[:])) < 1:
-        #     raise ValueError('dstar value less than 1')
+        if mesh2d.comm.allreduce(float(max(self.dstar.dat.data[:])), op=MPI.MAX) < 1:
+            raise ValueError('dstar value less than 1')
         self.thetacr = Function(self.P1_2d).interpolate(conditional(self.dstar < 4, 0.24*(self.dstar**(-1)),
                                                         conditional(self.dstar < 10, 0.14*(self.dstar**(-0.64)),
                                                         conditional(self.dstar < 20, 0.04*(self.dstar**(-0.1)),
@@ -190,49 +195,27 @@ class SedimentModel(object):
         self.mu = conditional(self.qfc > Constant(0), cfactor/self.qfc, Constant(0))
 
         # calculate bed shear stress
-
-        # 1. calculate shear velocity due to currents
         self.unorm = (self.u**2) + (self.v**2)
-        ustar_c_norm = Constant(0.5)*self.qfc*self.unorm
-        ustar_c = sqrt(ustar_c_norm)
 
-        # 2. calculate shear velocity due to waves
-        if self.use_wave_forcing:
-            ustar_w_norm = Constant(0.5)*self.qfc*self.uw
-            ustar_w = sqrt(ustar_w_norm)
-            # # Angle between waves and currents
-            # current_dir_rad = atan2(self.v, self.u)
-            # wave_dir_rad = self.wdir * pi / 180.0
-            # phase_shift = wave_dir_rad - current_dir_rad
+        if self.use_waves:
+            # wave-current shear velocity u*^2 = u*_c^2 + u*_w^2, u*_w^2 = 0.5 f_w u_w^2 where waves are present
+            uw, period = self.wave_orbital_velocity, self.wave_period
+            wave_on = conditional(And(gt(uw, Constant(1e-3)), gt(period, Constant(1e-2))), Constant(1.0), Constant(0.0))
+            ustar2 = Constant(0.5)*self.qfc*self.unorm \
+                + wave_on*Constant(0.5)*nielsen_wave_friction_factor(uw, period, self.bed_reference_height)*uw**2
+            self.ustar = sqrt(ustar2)
+            self.tau_b = self.rhow*ustar2
+            # skin stress: current skin factor, wave friction factor with the grain roughness
+            self.tau_b_skin = self.rhow*(self.mu*Constant(0.5)*self.qfc*self.unorm
+                                         + wave_on*Constant(0.5)*nielsen_wave_friction_factor(uw, period, ksp)*uw**2)
 
-            # Compute angle between waves and currents (converted to radians)
-            CDIR = atan2(self.v, self.u)*180.0/pi
-            WDIR = (90.0 - self.wdir)  # convert from meteo format (0deg North) to math system (0deg East)
-            # WDIR = self.wdir
-            # smallest angular difference in degrees
-            diff = abs(CDIR - WDIR)
-            diff = min_value(diff,
-                             min_value(abs(180.0 - diff),
-                                       360.0 - diff))
-            # phase_shift = diff * pi/180.0
-            # the wave source file has weird wave direction pattern
-            # so not using it for now. -> perhaps specify as option for sediments?
-            # ustar_wc_norm = ustar_c**2 + ustar_w**2 + 2.*ustar_c*ustar_w * cos(phase_shift)
-
-            ustar_wc_norm = ustar_c**2 + ustar_w**2
-            ustar = sqrt(ustar_wc_norm)
-        else:
-            ustar = ustar_c
-
-        # 3. calculate shear velocity
-        self.ustar = ustar
-        self.bed_stress = Function(self.P1_2d).interpolate(self.rhow * self.ustar**2)
+        self.bed_stress = Function(self.P1_2d).interpolate(self.get_bed_stress_expr())
 
         if self.solve_suspended_sediment:
             # deposition flux - calculating coefficient to account for stronger conc at bed
             self.B = conditional(self.a > self.depth_tot, Constant(1.0), self.a/self.depth_tot)
-
-            self.rouse_number = (self.settling_velocity/(kappa*self.ustar)) - Constant(1)
+            ustar = self.ustar if self.use_waves else sqrt(Constant(0.5)*self.qfc*self.unorm)
+            self.rouse_number = (self.settling_velocity/(kappa*ustar)) - Constant(1)
 
             self.intermediate_step = conditional(abs(self.rouse_number) > Constant(1e-04),
                                                  self.B*(Constant(1)-self.B**min_value(self.rouse_number, Constant(3)))/min_value(self.rouse_number,
@@ -241,9 +224,9 @@ class SedimentModel(object):
             self.integrated_rouse = max_value(conditional(self.intermediate_step > Constant(1e-12), Constant(1)/self.intermediate_step,
                                                           Constant(1e12)), Constant(1))
 
-            # erosion flux - above critical velocity bed is eroded\
-            self.transport_stage_param = conditional(self.rhow * self.ustar**2 * self.mu > Constant(0),
-                                                     (self.rhow * self.ustar**2 * self.mu - self.taucr)/self.taucr,
+            # erosion flux - above critical velocity bed is eroded
+            self.transport_stage_param = conditional(self.get_skin_bed_stress_expr() > Constant(0),
+                                                     (self.get_skin_bed_stress_expr() - self.taucr)/self.taucr,
                                                      Constant(-1))
 
             self.erosion_concentration = Function(self.P1DG_2d).project(Constant(0.015)*(self.average_size/self.a)
@@ -252,7 +235,7 @@ class SedimentModel(object):
 
             if self.use_advective_velocity_correction:
                 self.correction_factor_model = CorrectiveVelocityFactor(self.depth_tot, ksp,
-                                                                        self.settling_velocity, self.ustar, self.a)
+                                                                        self.settling_velocity, ustar, self.a)
                 self.velocity_correction_factor = self.correction_factor_model.velocity_correction_factor
             self.equilibrium_tracer = Function(self.P1DG_2d).interpolate(self.erosion_concentration/self.integrated_rouse)
 
@@ -262,12 +245,29 @@ class SedimentModel(object):
 
         if self.use_bedload:
             # calculate angle of flow
-            self.calfa = Function(self.P1_2d).interpolate(self.uv_cg[0]/sqrt(self.unorm))  # seime. consider waves dir and vel here
-            self.salfa = Function(self.P1_2d).interpolate(self.uv_cg[1]/sqrt(self.unorm))
+            self.calfa = Function(self.P1_2d).interpolate(self.get_flow_direction(0))
+            self.salfa = Function(self.P1_2d).interpolate(self.get_flow_direction(1))
 
             if self.use_angle_correction:
                 # slope effect angle correction due to gravity
-                self.stress = Function(self.P1DG_2d).interpolate(self.rhow * self.ustar**2)
+                self.stress = Function(self.P1DG_2d).interpolate(self.get_bed_stress_expr())
+
+    def get_bed_stress_expr(self):
+        """Returns expression for the (total) bed shear stress, including the wave stress if present"""
+        if self.use_waves:
+            return self.tau_b
+        return self.rhow*Constant(0.5)*self.qfc*self.unorm
+
+    def get_skin_bed_stress_expr(self):
+        """Returns expression for the skin bed shear stress including wave skin stress if present"""
+        if self.use_waves:
+            return self.tau_b_skin
+        return self.mu*(self.rhow*Constant(0.5)*self.qfc*self.unorm)
+
+    def get_flow_direction(self, i):
+        """Returns component i of the unit vector along the depth-averaged velocity, else capped value"""
+        # max_value, not conditional: identical bits wherever |u| > 1e-10 m/s
+        return self.uv_cg[i]/sqrt(max_value(self.unorm, Constant(1e-20)))
 
     def get_bedload_term(self, bathymetry):
         """
@@ -334,21 +334,11 @@ class SedimentModel(object):
             calfanew = t_1/t4
             salfanew = t_2/t4
 
-        # implement meyer-peter-muller bedload transport formula
-        thetaprime = self.mu*(self.rhow * self.ustar**2)/((self.rhos-self.rhow)*self.g*self.average_size)
-
-        # if velocity above a certain critical value then transport occurs
-        phi = conditional(thetaprime < self.thetacr, Constant(0), Constant(8)*(thetaprime-self.thetacr)**1.5)
-
         # bedload transport flux with magnitude correction
         if self.use_secondary_current:
-            qb_total = slopecoef_secc*phi*sqrt(self.g*self.R*self.average_size**3)
+            qb_total = self.get_bedload_magnitude(slopecoef_secc)
         else:
-            qb_total = slopecoef*phi*sqrt(self.g*self.R*self.average_size**3)
-
-            if (self.use_vanRijn_2007_bedload):
-                tauprime = self.rhow * self.ustar**2
-                qb_total = self.gamma * self.d_sand * self.dstar**(-0.3) * sqrt(tauprime/self.rhow) * ((tauprime - self.taucr) / self.taucr)**self.eta
+            qb_total = self.get_bedload_magnitude(slopecoef)
 
         # formulate bedload transport flux with correct angle depending on corrections implemented
         if self.use_angle_correction and self.use_secondary_current is False:
@@ -362,6 +352,28 @@ class SedimentModel(object):
             qby = qb_total*self.salfa
 
         return qbx, qby
+
+    def get_bedload_magnitude(self, coef):
+        """
+        Returns expression for the bedload transport magnitude :math:`|q_b|` [m2/s] of
+        :attr:`.SedimentModelOptions.bedload_formula`, times the magnitude correction factor
+        :arg coef: magnitude correction factor (slope and/or secondary current)
+        """
+        if self.bedload_formula == 'van-rijn-2007':
+            # van Rijn (2007) Eq. 10, with the skin bed shear stress and d50; no transport below the critical stress
+            tauprime = self.get_skin_bed_stress_expr()
+            return coef*conditional(tauprime > self.taucr,
+                                    Constant(0.5)*self.average_size*self.dstar**(-0.3)*sqrt(tauprime/self.rhow)
+                                    * ((tauprime - self.taucr)/self.taucr),
+                                    Constant(0))
+
+        # implement meyer-peter-muller bedload transport formula
+        thetaprime = self.get_skin_bed_stress_expr()/((self.rhos-self.rhow)*self.g*self.average_size)
+
+        # if velocity above a certain critical value then transport occurs
+        phi = conditional(thetaprime < self.thetacr, Constant(0), Constant(8)*(thetaprime-self.thetacr)**1.5)
+
+        return coef*phi*sqrt(self.g*self.R*self.average_size**3)
 
     def get_sediment_slide_term(self, bathymetry):
         # add component to bedload transport to ensure the slope angle does not exceed a certain value
@@ -449,7 +461,7 @@ class SedimentModel(object):
         self.old_bathymetry_2d.interpolate(self.depth.bathymetry_2d)
         self.depth_tot.project(self.depth.get_total_depth(self.elev))
 
-        self.bed_stress.interpolate(self.rhow*Constant(0.5)*self.qfc*self.unorm)
+        self.bed_stress.interpolate(self.get_bed_stress_expr())
 
         if self.solve_suspended_sediment:
             self.erosion_concentration.project(Constant(0.015)*(self.average_size/self.a)
@@ -458,14 +470,14 @@ class SedimentModel(object):
 
             self.equilibrium_tracer.interpolate(self.erosion_concentration/self.integrated_rouse)
 
+            if self.use_advective_velocity_correction:
+                self.correction_factor_model.update()
+
         if self.use_bedload:
             # calculate angle of flow
-            self.calfa.interpolate(self.uv_cg[0]/sqrt(self.unorm))
-            self.salfa.interpolate(self.uv_cg[1]/sqrt(self.unorm))
+            self.calfa.interpolate(self.get_flow_direction(0))
+            self.salfa.interpolate(self.get_flow_direction(1))
 
             if self.use_angle_correction:
                 # slope effect angle correction due to gravity
-                self.stress.interpolate(self.rhow*Constant(0.5)*self.qfc*self.unorm)
-
-        if self.use_advective_velocity_correction:
-            self.correction_factor_model.update()
+                self.stress.interpolate(self.get_bed_stress_expr())
