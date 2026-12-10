@@ -96,7 +96,6 @@ gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
 gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0)
 
 if HR:
-    # High‑resolution segment similar to coastline_hr_tag logic in rimini.py
     hr_lines = [l3, l9]
 
     gmsh.model.mesh.field.add("Distance", 1)
@@ -155,7 +154,7 @@ if unused:
         gmsh.model.mesh.generate(2)
 
 # save
-gmsh.write("inlet_v1.msh")
+gmsh.write("inlet.msh")
 # gmsh.write("inlet_v1.vtk")  # for visualization in Paraview
 
 # Verify physical groups
