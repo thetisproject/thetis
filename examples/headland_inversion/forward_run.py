@@ -100,10 +100,10 @@ for i, (region_id, group) in enumerate(polygons_by_id):
     mask_values.append(values)
     m_true.append(domain_constant(manning_value, mesh2d))
 
-overlap_counts = numpy.zeros(len(x))
+overlap_counts = np.zeros(len(x))
 
 for values in mask_values:
-    overlap_counts += numpy.array(values)
+    overlap_counts += np.array(values)
 
 for values in mask_values:
     for i in range(len(values)):
