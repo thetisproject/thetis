@@ -8,6 +8,7 @@ from collections import OrderedDict, namedtuple  # NOQA
 
 import ufl  # NOQA
 import pyop3 as op3
+import firedrake
 from firedrake import *
 from firedrake.petsc import PETSc
 from mpi4py import MPI  # NOQA
