@@ -299,7 +299,7 @@ class InversionManager(FrozenHasTraits):
         toc = self.stop_clock()
         if self.i == 0:
             for f in self.control_coeff_list:
-                print_function_value_range(f, name=f.name, prefix='Initial')
+                print_function_value_range(f, name=f.name(), prefix='Initial')
 
         elapsed = '-' if self.tic is None else f'{toc - self.tic:.1f} s'
         self.tic = toc
