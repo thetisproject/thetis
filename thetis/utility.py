@@ -856,7 +856,7 @@ def compute_boundary_length(mesh2d):
     return boundary_len
 
 
-def print_function_value_range(f, comm=COMM_WORLD, name=None, prefix=None,
+def print_function_value_range(f, comm=None, name=None, prefix=None,
                                format='2.3g'):
     """
     Prints the min/max DOF values of a function.
@@ -874,8 +874,13 @@ def print_function_value_range(f, comm=COMM_WORLD, name=None, prefix=None,
     """
     if name is None:
         name = f.name()
-    f_min = comm.allreduce(f.dat.data.min(), MPI.MIN)
-    f_max = comm.allreduce(f.dat.data.max(), MPI.MAX)
+    if comm is None:
+        comm = f.function_space().mesh().comm
+    data = f.dat.data
+    local_min = data.min() if data.size else numpy.inf
+    local_max = data.max() if data.size else -numpy.inf
+    f_min = comm.allreduce(local_min, MPI.MIN)
+    f_max = comm.allreduce(local_max, MPI.MAX)
     pre = prefix + ' ' if prefix is not None else ''
     bound_str_list = [f'{{:{format}}}'.format(v) for v in [f_min, f_max]]
     if numpy.allclose(f_min, f_max):
