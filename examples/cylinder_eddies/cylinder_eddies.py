@@ -21,7 +21,7 @@ def snap_cylinder_coords(m, degree=2, circle_radius=500., circle_id=5):
     bc = DirichletBC(V, circle_coords, circle_id)
     bc.apply(new_coords)
     # make a new mesh
-    new_mesh = mesh.Mesh(new_coords)
+    new_mesh = Mesh(new_coords)
     return new_mesh
 
 
