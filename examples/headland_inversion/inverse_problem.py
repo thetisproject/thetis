@@ -312,4 +312,4 @@ for oc, cc in zip(control_opt_list, inv_manager.control_coeff_list):
 
 if selected_case == 'Regions' or selected_case == 'IndependentPointsScheme':
     print_output("Optimised vector m:\n" + str(
-        [np.round(control_opt_list[i].dat.data[0], 4) for i in range(len(control_opt_list))]))
+        [np.round(float(control), 4) for control in control_opt_list]))
