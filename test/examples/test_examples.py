@@ -59,6 +59,10 @@ exclude_files = [
     'north_sea/plot_setup.py',
     'north_sea/spinup.py',
     'north_sea/run.py',
+    'tidalInlet/inlet.py',
+    'tidalInlet/bathymetry_utils.py',
+    'tidalInlet/generate_mesh.py',
+    'tidalInlet/wave_fields.py',
 ]
 
 cwd = os.path.abspath(os.path.dirname(__file__))

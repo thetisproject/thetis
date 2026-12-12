@@ -208,6 +208,21 @@ class FiredrakeVectorExpression(traitlets.TraitType):
         return 'UFL vector expression'
 
 
+class FiredrakeTensorExpression(traitlets.TraitType):
+    default_value = None
+    info_text = 'a rank-2 tensor UFL expression'
+
+    def validate(self, obj, value):
+        if isinstance(value, ufl.core.expr.Expr) and len(value.ufl_shape) == 2:
+            return value
+        self.error(obj, value)
+
+    def default_value_repr(self):
+        if isinstance(self.default_value, Function):
+            return 'Function'
+        return 'UFL tensor expression'
+
+
 class DatetimeTraitlet(traitlets.TraitType):
     default_value = None
     info_text = 'a timezone-aware datetime object'

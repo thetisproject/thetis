@@ -762,6 +762,17 @@ class SedimentModelOptions(FrozenHasTraits):
     solve_suspended_sediment = Bool(False, help='Solve suspended sediment transport equation').tag(config=True)
     use_sediment_conservative_form = Bool(False, help='Solve 2D sediment transport in the conservative form').tag(config=True)
     use_bedload = Bool(False, help='Use bedload transport in sediment model').tag(config=True)
+    wave_orbital_velocity = FiredrakeScalarExpression(
+        None, allow_none=True,
+        help=r"""Near-bed wave orbital velocity amplitude [m s-1]""").tag(config=True)
+    wave_period = FiredrakeScalarExpression(
+        None, allow_none=True,
+        help='Wave period [s]').tag(config=True)
+    bedload_formula = Enum(
+        ['meyer-peter-mueller', 'van-rijn-2007'], default_value='meyer-peter-mueller',
+        help="""Formula for the bedload transport magnitude
+        - 'meyer-peter-mueller': Meyer-Peter and Mueller (1948)
+        - 'van-rijn-2007': van Rijn (2007)""").tag(config=True)
     use_sediment_slide = Bool(False, help='Use sediment slide mechanism in sediment model').tag(config=True)
     horizontal_diffusivity = FiredrakeCoefficient(
         None, allow_none=True, help="Horizontal diffusivity for sediment").tag(config=True)
@@ -826,7 +837,7 @@ class SedimentModelOptions(FrozenHasTraits):
     .. code-block:: python
 
         class UserSedimentModel(SedimentModel):
-           def __init__(options, mesh2d, uv, elev, depth, extra_term):
+           def __init__(self, options, mesh2d, uv, elev, depth, extra_term):
               super().__init__(options, mesh2d, uv, elev, depth)
               self.extra_term = extra_term
 
@@ -942,6 +953,11 @@ class ModelOptions2d(CommonModelOptions):
         False, help="Use SUPG stabilisation in tracer advection").tag(config=True)
     tracer_picard_iterations = PositiveInteger(
         1, help="Number of Picard iterations taken for tracer equations.").tag(config=True)
+    wave_radiation_stress = FiredrakeTensorExpression(
+        None, allow_none=True, help=r"""
+        Depth-integrated wave radiation stress tensor :math:`S` [N m-1]
+        Adds the force :math:`-\nabla \cdot S/(\rho_0 H)` to the 2D momentum equation
+        (Longuet-Higgins and Stewart, 1964)""").tag(config=True)
 
     def __init__(self, *args, **kwargs):
         self.tracer = OrderedDict()

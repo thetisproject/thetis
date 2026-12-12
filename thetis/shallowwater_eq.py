@@ -197,6 +197,7 @@ __all__ = [
     'MomentumSourceTerm',
     'WindStressTerm',
     'AtmosphericPressureTerm',
+    'RadiationStressTerm',
 ]
 
 g_grav = physical_constants['g_grav']
@@ -649,6 +650,22 @@ class WindStressTerm(ShallowWaterMomentumTerm):
         return f
 
 
+class RadiationStressTerm(ShallowWaterMomentumTerm):
+    r"""
+    Wave radiation stress term, :math:`-\nabla \cdot S/(H \rho_0)`
+
+    Here :math:`S` is a radiation stress tensor [N m-1].
+    The divergence is taken element-wise inside the form.
+    """
+    def residual(self, uv, eta, uv_old, eta_old, fields, fields_old, bnd_conditions):
+        radiation_stress = fields_old.get('wave_radiation_stress')
+        total_h = self.depth.get_total_depth(eta_old)
+        f = 0
+        if radiation_stress is not None:
+            f += dot(-div(radiation_stress), self.u_test)/total_h/rho_0*self.dx
+        return f
+
+
 class AtmosphericPressureTerm(ShallowWaterMomentumTerm):
     r"""
     Atmospheric pressure term, :math:`\nabla (p_a / \rho_0)`
@@ -878,6 +895,7 @@ class BaseShallowWaterEquation(Equation):
         self.add_term(MomentumSourceTerm(*args), 'source')
         if tidal_farms:
             self.add_term(TurbineDragTerm(*args, tidal_farms), 'implicit')
+        self.add_term(RadiationStressTerm(*args), 'source')
 
     def add_continuity_terms(self, *args):
         self.add_term(HUDivTerm(*args), 'implicit')
