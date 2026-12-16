@@ -1,6 +1,7 @@
 """
 Module for three dimensional baroclinic solver
 """
+from firedrake import logging
 from .utility import *
 from .utility3d import *
 from . import shallowwater_eq
