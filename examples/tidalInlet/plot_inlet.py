@@ -1,5 +1,5 @@
 """
-Tidal inlet: (a) bed change at the end of the run and (b) phase-integrated suspended sediment concentration 
+Tidal inlet: (a) bed change at the end of the run and (b) phase-integrated suspended sediment concentration
 - the difference of the normalised (z-score) flood and ebb mean concentrations, with
 the ratio F_net/F_gross of the sediment flux through the inlet - postive meaning lagoon accumulates sediments.
 
