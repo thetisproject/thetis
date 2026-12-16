@@ -5,6 +5,7 @@ from .utility import *
 from .configuration import *
 from abc import ABCMeta, abstractmethod
 from firedrake import project
+from ufl.domain import extract_unique_domain
 
 __all__ = ["VorticityCalculator2D", "GradientRecoverer2D", "HessianRecoverer2D", "KineticEnergyCalculator",
            "ShallowWaterDualWeightedResidual2D", "TracerDualWeightedResidual2D"]
@@ -282,8 +283,8 @@ class DualWeightedResidual2D(DiagnosticCalculator):
         if mesh2d.topological_dimension != 2:
             dim = mesh2d.topological_dimension
             raise ValueError(f"Expected a mesh of dimension 2, not {dim}")
-        if mesh2d != dual.ufl_domain():
-            raise ValueError(f"Mismatching meshes ({mesh2d} vs {func.ufl_domain()})")
+        if mesh2d != extract_unique_domain(dual):
+            raise ValueError(f"Mismatching meshes ({mesh2d} vs {extract_unique_domain(dual)})")
         self.F = replace(self.form, {TestFunction(self.space): dual})
 
     @abstractmethod
