@@ -12,7 +12,7 @@ Usage:
     If the mesh file is not present, run (requires gmsh):
         python generate_mesh.py
         -> export in 4.1 .msh format to handle physical groups (default save format)
-    If wave frocing is not present, or a different wave forcing is desired,
+    If wave forcing is not present, or a different wave forcing is desired,
         the WW3 model can be set-up and run using v6.07.1 version:
             [https://github.com/NOAA-EMC/WW3/releases/tag/6.07.1]
         see README.md for details on how to set up and run the wave model.
@@ -61,28 +61,11 @@ options.output_directory = 'outputs'
 options.simulation_export_time = t_export
 options.simulation_end_time = t_end
 options.timestep = timestep
-options.swe_timestepper_type = 'CrankNicolson'  # stable
-# options.swe_timestepper_type = 'BackwardEuler' # 'ForwardEuler' # -> unstable # BackwardEuler - stable
-# options.swe_timestepper_type = 'SSPRK33'
-# options.swe_timestepper_type = 'DIRK22'
-options.element_family = 'dg-dg'  # the stable element family for this test case
-# options.element_family = 'rt-dg' # worked too
+options.swe_timestepper_type = 'CrankNicolson'  
+options.element_family = 'dg-dg'  
 options.check_volume_conservation_2d = True
 options.fields_to_export = ['uv_2d', 'elev_2d', 'bathymetry_2d', 'sediment_2d']
 options.horizontal_viscosity = Constant(0.003)
-
-# Chose (uncomment) only one of the following friction formulations:
-# ---------------------------------------------
-# # Manning drag coeff:
-# manning_2d = Function(P1_2d, name="Manning coefficient")
-# manning_2d.assign(5.0e-03)
-# options.manning_drag_coefficient = manning_2d
-
-# # Linear drag coeff:
-# options.linear_drag_coefficient = Constant(0.003)
-# options.nikuradse_bed_roughness = Constant(ksp)
-
-# Quadratic drag coefficient:
 quadratic_drag = Function(P1_2d, name="Quadratic drag coefficient")
 quadratic_drag.assign(3.5e-03)
 options.quadratic_drag_coefficient = quadratic_drag
@@ -128,13 +111,14 @@ solver_obj.bnd_functions['shallow_water'] = {
     open_boundary: {'flux': Constant(0.0), 'elev': tidal_elev},
     coastline: {'un': Constant(0.0)},
 }
-n_calls = [0]
+n_calls = 0
 
 
 def update_forcings(t):
     # free the PETSc objects of the sediment model's per-step projections!?
-    n_calls[0] += 1
-    if n_calls[0] % 30 == 0:
+    global n_calls
+    n_calls += 1
+    if n_calls % 30 == 0:
         gc.collect()
         PETSc.garbage_cleanup(mesh2d.comm)
     tidal_elev.assign(tidal_amplitude*numpy.sin(2*numpy.pi*(t + tidal_phase)/tidal_period))

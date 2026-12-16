@@ -11,7 +11,7 @@ equations.
 In this example the waves are computed
 analytically from linear wave theory in `wave_fields.py`
 and passed to Thetis through the wave options.
-The rest explains how wave fields from the
+Below it is explained how wave fields from the
 **WAVEWATCH III (WW3)** spectral wave model (or similar) could be produced and used instead.
 
 ## The experiment
