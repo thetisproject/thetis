@@ -58,7 +58,7 @@ class CorrectiveVelocityFactor:
 def nielsen_wave_friction_factor(orbital_velocity, period, roughness):
     r"""
     Wave friction factor of Nielsen (1992), :math:`f_w = \min(\exp(5.5 (A/k_s)^{-0.2} - 6.3), 0.3)`
-    with the orbital excursion :math:`A = u_w T/(2\pi)`; :math:`A/k_s`
+    with the orbital excursion :math:`A = u_w T/(2\pi)`.
 
     :arg orbital_velocity: near-bed orbital velocity amplitude :math:`u_w` [m s-1]
     :arg period: wave period :math:`T` [s]
